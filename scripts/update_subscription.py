@@ -3,26 +3,42 @@
 
 import base64
 import binascii
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 
-SOURCES = (
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_1.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_2.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_3.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_4.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_1.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_2.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_3.txt",
-    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_4.txt",
-    "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt",
-    "https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/subscriptions/all.txt",
-    "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt",
-    "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
-    "https://raw.githubusercontent.com/NiREvil/vless/main/sub/cf-for-pattng.txt",
-    "https://raw.githubusercontent.com/Z-ikko/ZikkO-Vpn-configs/main/sub/all.txt",
-)
+REPOSITORY_SOURCES = {
+    "mahsanet/MahsaFreeConfig": (
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_1.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_2.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_3.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_4.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_1.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_2.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_3.txt",
+        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_4.txt",
+    ),
+    "0xRadikal/Free-v2ray-Configs": (
+        "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt",
+    ),
+    "MahanKenway/Pusheen-V2Ray": (
+        "https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/subscriptions/all.txt",
+    ),
+    "MatinGhanbari/v2ray-configs": (
+        "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt",
+    ),
+    "barry-far/V2ray-Config": (
+        "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
+    ),
+    "NiREvil/vless": (
+        "https://raw.githubusercontent.com/NiREvil/vless/main/sub/cf-for-pattng.txt",
+    ),
+    "Z-ikko/ZikkO-Vpn-configs": (
+        "https://raw.githubusercontent.com/Z-ikko/ZikkO-Vpn-configs/main/sub/all.txt",
+    ),
+}
 
 SCHEMES = (
     "vless://",
@@ -39,6 +55,7 @@ SCHEMES = (
     "wireguard://",
 )
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
+FRESHNESS_WINDOW = timedelta(hours=24)
 
 
 def fetch(url: str) -> bytes:
@@ -48,6 +65,22 @@ def fetch(url: str) -> bytes:
     if len(content) > MAX_SOURCE_BYTES:
         raise ValueError(f"Upstream feed exceeds size limit: {url}")
     return content
+
+
+def latest_default_branch_commit(repository: str) -> datetime:
+    request = Request(
+        f"https://api.github.com/repos/{repository}/commits?per_page=1",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "Umbrella-Emergency/1.0",
+        },
+    )
+    with urlopen(request, timeout=45) as response:
+        commits = json.loads(response.read())
+    if not commits:
+        raise RuntimeError(f"No commits found for {repository}")
+    commit_date = commits[0]["commit"]["committer"]["date"]
+    return datetime.fromisoformat(commit_date.replace("Z", "+00:00"))
 
 
 def payload_variants(payload: bytes):
@@ -84,14 +117,23 @@ def extract_configs(payload: bytes) -> set[str]:
 
 def main() -> None:
     configs = set()
-    for source in SOURCES:
-        found = extract_configs(fetch(source))
-        if not found:
-            raise RuntimeError(f"No supported configuration lines found in {source}")
-        configs.update(found)
-        print(f"{source}: {len(found)} configurations")
+    cutoff = datetime.now(timezone.utc) - FRESHNESS_WINDOW
+    active_repositories = 0
+    for repository, sources in REPOSITORY_SOURCES.items():
+        last_commit = latest_default_branch_commit(repository)
+        if last_commit < cutoff:
+            print(f"Skipping stale repository {repository}: last commit {last_commit.isoformat()}")
+            continue
+        active_repositories += 1
+        print(f"Including {repository}: last commit {last_commit.isoformat()}")
+        for source in sources:
+            found = extract_configs(fetch(source))
+            if not found:
+                raise RuntimeError(f"No supported configuration lines found in {source}")
+            configs.update(found)
+            print(f"{source}: {len(found)} configurations")
 
-    if not configs:
+    if active_repositories == 0 or not configs:
         raise RuntimeError("No configurations were collected; refusing to replace the feed")
 
     content = ("\n".join(sorted(configs)) + "\n").encode("utf-8")
