@@ -137,7 +137,7 @@ def main() -> None:
         raise RuntimeError("No configurations were collected; refusing to replace the feed")
 
     content = ("\n".join(sorted(configs)) + "\n").encode("utf-8")
-    destination = Path(__file__).resolve().parents[1] / "all.txt"
+    destination = Path(__file__).resolve().parents[1] / "All.txt"
     temporary = destination.with_suffix(".txt.tmp")
     temporary.write_text(base64.b64encode(content).decode("ascii") + "\n", encoding="ascii")
     temporary.replace(destination)
