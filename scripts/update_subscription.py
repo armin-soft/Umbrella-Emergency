@@ -10,6 +10,15 @@ from urllib.request import Request, urlopen
 
 
 REPOSITORY_SOURCES = {
+    "hiddify/hiddify-app": (
+        "https://raw.githubusercontent.com/hiddify/hiddify-app/refs/heads/main/test.configs/warp",
+    ),
+    "patterniha/Free-Configs": (
+        "https://raw.githubusercontent.com/patterniha/Free-Configs/refs/heads/main/configs.txt",
+    ),
+    "4n0nymou3/multi-proxy-config-fetcher": (
+        "https://raw.githubusercontent.com/4n0nymou3/multi-proxy-config-fetcher/refs/heads/main/configs/proxy_configs.txt",
+    ),
     "mahsanet/MahsaFreeConfig": (
         "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_1.txt",
         "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_2.txt",
@@ -52,6 +61,7 @@ SCHEMES = (
     "tuic://",
     "socks://",
     "socks5://",
+    "warp://",
     "wireguard://",
 )
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
