@@ -10,46 +10,23 @@ from urllib.request import Request, urlopen
 
 
 REPOSITORY_SOURCES = {
-    "hiddify/hiddify-app": (
-        "https://raw.githubusercontent.com/hiddify/hiddify-app/refs/heads/main/test.configs/warp",
-    ),
     "patterniha/Free-Configs": (
         "https://raw.githubusercontent.com/patterniha/Free-Configs/refs/heads/main/configs.txt",
     ),
+    "hiddify/hiddify-app": (
+        "https://raw.githubusercontent.com/hiddify/hiddify-app/refs/heads/main/test.configs/warp",
+        "https://raw.githubusercontent.com/hiddify/hiddify-app/refs/heads/main/test.configs/aether",
+        "https://raw.githubusercontent.com/hiddify/hiddify-app/refs/heads/main/test.configs/mahsa",
+    ),
     "4n0nymou3/multi-proxy-config-fetcher": (
         "https://raw.githubusercontent.com/4n0nymou3/multi-proxy-config-fetcher/refs/heads/main/configs/proxy_configs.txt",
-    ),
-    "mahsanet/MahsaFreeConfig": (
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_1.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_2.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_3.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mci/sub_4.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_1.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_2.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_3.txt",
-        "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/main/mtn/sub_4.txt",
-    ),
-    "0xRadikal/Free-v2ray-Configs": (
-        "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/all/configs.txt",
-    ),
-    "MahanKenway/Pusheen-V2Ray": (
-        "https://raw.githubusercontent.com/MahanKenway/Pusheen-V2Ray/main/subscriptions/all.txt",
-    ),
-    "MatinGhanbari/v2ray-configs": (
-        "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/all_sub.txt",
-    ),
-    "barry-far/V2ray-Config": (
-        "https://raw.githubusercontent.com/barry-far/V2ray-Config/main/All_Configs_Sub.txt",
-    ),
-    "NiREvil/vless": (
-        "https://raw.githubusercontent.com/NiREvil/vless/main/sub/cf-for-pattng.txt",
-    ),
-    "Z-ikko/ZikkO-Vpn-configs": (
-        "https://raw.githubusercontent.com/Z-ikko/ZikkO-Vpn-configs/main/sub/all.txt",
+        "https://raw.githubusercontent.com/4n0nymou3/multi-proxy-config-fetcher/refs/heads/main/configs/hiddify/Anonymous_Serverless.jsonc",
     ),
 }
 
 SCHEMES = (
+    "aether://",
+    "psiphon://",
     "vless://",
     "vmess://",
     "ss://",
@@ -63,6 +40,21 @@ SCHEMES = (
     "socks5://",
     "warp://",
     "wireguard://",
+)
+MAHSA_PROFILE_URL = (
+    "https://raw.githubusercontent.com/hiddify/hiddify-app/refs/heads/main/test.configs/mahsa"
+)
+MAHSA_CHILD_URL_PREFIX = (
+    "https://raw.githubusercontent.com/mahsanet/MahsaFreeConfig/refs/heads/main/"
+)
+SERVERLESS_PROFILE_URL = (
+    "https://raw.githubusercontent.com/4n0nymou3/multi-proxy-config-fetcher/refs/heads/main/"
+    "configs/hiddify/Anonymous_Serverless.jsonc"
+)
+SERVERLESS_PROFILE_LINK = (
+    SERVERLESS_PROFILE_URL
+    + "#%D8%A7%D9%86%D8%A7%D9%86%DB%8C%D9%85%D9%88%D8%B3%20%D8%B3%D8%B1%D9%88%D8%B1%D9%84%D8%B3%20"
+    "%28%D9%81%D9%82%D8%B7%20%D8%A8%D8%B1%D8%AE%DB%8C%20%D8%B3%D8%A7%DB%8C%D8%AA%E2%80%8C%D9%87%D8%A7%29"
 )
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
 FRESHNESS_WINDOW = timedelta(hours=24)
@@ -125,10 +117,25 @@ def extract_configs(payload: bytes) -> set[str]:
     return configs
 
 
+def extract_subscription_urls(payload: bytes) -> set[str]:
+    urls = set()
+    for variant in payload_variants(payload):
+        try:
+            text = variant.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        for line in text.replace("\r", "").splitlines():
+            candidate = line.strip()
+            if candidate.startswith(MAHSA_CHILD_URL_PREFIX):
+                urls.add(candidate)
+    return urls
+
+
 def main() -> None:
     configs = set()
     cutoff = datetime.now(timezone.utc) - FRESHNESS_WINDOW
     active_repositories = 0
+    serverless_profile_included = False
     for repository, sources in REPOSITORY_SOURCES.items():
         last_commit = latest_default_branch_commit(repository)
         if last_commit < cutoff:
@@ -137,11 +144,30 @@ def main() -> None:
         active_repositories += 1
         print(f"Including {repository}: last commit {last_commit.isoformat()}")
         for source in sources:
-            found = extract_configs(fetch(source))
+            payload = fetch(source)
+            found = extract_configs(payload)
+            if source == MAHSA_PROFILE_URL:
+                child_urls = extract_subscription_urls(payload)
+                if not child_urls:
+                    raise RuntimeError(f"No Mahsa child feeds found in {source}")
+                for child_url in sorted(child_urls):
+                    child_configs = extract_configs(fetch(child_url))
+                    if not child_configs:
+                        raise RuntimeError(f"No supported configurations found in {child_url}")
+                    found.update(child_configs)
+                print(f"{source}: {len(child_urls)} Mahsa child feeds")
+            elif source == SERVERLESS_PROFILE_URL:
+                serverless_profile_included = True
+                print(f"{source}: retained as an embedded Hiddify profile")
             if not found:
+                if source == SERVERLESS_PROFILE_URL:
+                    continue
                 raise RuntimeError(f"No supported configuration lines found in {source}")
             configs.update(found)
             print(f"{source}: {len(found)} configurations")
+
+    if serverless_profile_included:
+        configs.add(SERVERLESS_PROFILE_LINK)
 
     if active_repositories == 0 or not configs:
         raise RuntimeError("No configurations were collected; refusing to replace the feed")
